@@ -253,7 +253,7 @@ async function delEntry(id){
  if(!confirm("تحذفي اللحظة دي؟ مش هتقدري ترجعيها."))return;
  const e=S.entries.find(x=>x.id===id);if(!e)return;
  for(const m of e.media)await mDel(m.k);
- S.entries=S.entries.filter(x=>x.id!==id);await save();render();
+ S.seen=S.seen||[];if(!S.seen.includes(id))S.seen.push(id);S.entries=S.entries.filter(x=>x.id!==id);await save();render();
 }
 
 /* ---------- stages ---------- */
@@ -332,13 +332,38 @@ async function exportBook(){
  catch(e){m.textContent="حصل خطأ: "+e.message}
 }
 
+
+/* ---------- auto-add from owner inbox ---------- */
+const INBOX="i-8e3f1a7c9d204b65/";
+let syncing=false;
+async function syncInbox(){
+ if(syncing||!navigator.onLine)return;syncing=true;
+ try{
+  const r=await fetch(INBOX+"index.json?t="+Date.now(),{cache:"no-store"});if(!r.ok)return;
+  const idx=await r.json();S.seen=S.seen||[];let added=0;
+  for(const id of idx.ids||[]){
+   if(S.seen.includes(id)||S.entries.some(e=>e.id===id))continue;
+   try{
+    const er=await fetch(INBOX+id+".json?t="+Date.now(),{cache:"no-store"});if(!er.ok)continue;
+    const e=await er.json();const media=[];
+    for(const m of e.media||[]){const k="m-"+uid();await mSet(k,await d2b(m.data));media.push({k,t:m.t})}
+    S.entries.push({id:e.id,ts:e.ts,stage:e.stage,text:e.text||"",place:e.place||"",media,fromOwner:true});
+    S.seen.push(id);await save();added++;
+   }catch(err){}
+  }
+  if(added){toast("وصلت "+added+" لحظة جديدة 🌸");if(!document.querySelector("#layer .sheet"))render()}
+ }catch(err){}finally{syncing=false}
+}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)syncInbox()});
+window.addEventListener("online",syncInbox);
+
 /* ---------- init ---------- */
 (async function(){
  try{await openDB();const s=await kvGet("state");if(s){S=s;
    for(const [id,icon,name] of DEFAULT_STAGES)if(!S.stages.some(x=>x.id===id)&&!S.removedDefaults)void 0}
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
  }catch(e){toast("التخزين على الجهاز غير متاح: "+e.message)}
- render();
+ render();syncInbox();
  if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 })();
 </script>
