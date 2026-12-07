@@ -411,7 +411,10 @@ async function syncInbox(){
    try{
     const er=await fetch(INBOX+id+".json?t="+Date.now(),{cache:"no-store"});if(!er.ok)continue;
     const e=await er.json();const media=[];
-    for(const m of e.media||[]){const k="m-"+uid();await mSet(k,await d2b(m.data));media.push({k,t:m.t})}
+    for(const m of e.media||[]){let data=m.data;
+     if(m.chunks){const parts=await Promise.all(m.chunks.map(c=>fetch(INBOX+c+"?t="+Date.now(),{cache:"no-store"}).then(r=>{if(!r.ok)throw new Error("chunk");return r.text()})));
+      data="data:"+m.mime+";base64,"+parts.join("").replace(/\s+/g,"")}
+     const k="m-"+uid();await mSet(k,await d2b(data));media.push({k,t:m.t})}
     S.entries.push({id:e.id,trip:(currentTrip()||{}).id,ts:e.ts,stage:e.stage,text:e.text||"",place:e.place||"",media,fromOwner:true});
     S.seen.push(id);await save();added++;
    }catch(err){}
