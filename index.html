@@ -401,6 +401,16 @@ async function exportBook(){
 /* ---------- auto-add from owner inbox ---------- */
 const INBOX="i-8e3f1a7c9d204b65/";
 function tripFor(e){if(e.trip&&e.trip.id){if(!tripOf(e.trip.id))S.trips.push({id:e.trip.id,name:e.trip.name,date:e.trip.date});return e.trip.id}return (currentTrip()||{}).id}
+const PAST=[["t-2023-11","عمرة نوفمبر ٢٠٢٣","2023-11-19",["2023-11"]],["t-2024-08","عمرة أغسطس ٢٠٢٤","2024-08-04",["2024-08"]],["t-2024-11","عمرة نوفمبر وديسمبر ٢٠٢٤","2024-11-25",["2024-11","2024-12"]],["t-2025-01","عمرة يناير ٢٠٢٥","2025-01-31",["2025-01"]],["t-2025-04","عمرة أبريل ٢٠٢٥","2025-04-25",["2025-04"]],["t-2025-06","عمرة يونيو ٢٠٢٥","2025-06-22",["2025-06"]],["t-2026-02","عمرة فبراير ٢٠٢٦","2026-02-20",["2026-02"]],["t-2026-09","عمرة سبتمبر ٢٠٢٦","2026-09-09",["2026-09"]]];
+function fixOwner(){let ch=false;const ym=t=>new Date(t+10800000).toISOString().slice(0,7);
+ for(const [id,name,d,ms] of PAST){const dt=new Date(d+"T00:00:00+03:00").getTime();const t=tripOf(id);
+  if(!t&&S.entries.some(e=>/^[hx]-/.test(e.id)&&ms.includes(ym(e.ts)))){S.trips.push({id,name,date:dt});ch=true}
+  else if(t&&t.date!==dt&&id==="t-2024-08"){t.date=dt;ch=true}}
+ const fixTs={"h-05":0,"h-06":1,"h-07":2,"h-08":3};
+ for(const e of S.entries){if(!/^[hx]-/.test(e.id))continue;
+  if(e.id in fixTs&&ym(e.ts)==="2024-08"&&new Date(e.ts+10800000).getUTCDate()===1){e.ts=new Date("2024-08-04T12:00:00+03:00").getTime()+fixTs[e.id]*300000;ch=true}
+  const m=PAST.find(x=>x[3].includes(ym(e.ts)));if(m&&e.trip!==m[0]){e.trip=m[0];ch=true}}
+ return ch}
 let syncing=false;
 async function syncInbox(){
  if(syncing||!navigator.onLine)return;syncing=true;
@@ -420,6 +430,7 @@ async function syncInbox(){
     S.seen.push(id);await save();added++;
    }catch(err){}
   }
+  if(fixOwner()){await save();added=added||0;if(!document.querySelector('#layer .sheet'))render()}
   if(added){toast("وصلت "+added+" لحظة جديدة 🌸");if(!document.querySelector("#layer .sheet"))render()}
  }catch(err){}finally{syncing=false}
 }
@@ -428,7 +439,7 @@ window.addEventListener("online",syncInbox);
 
 /* ---------- init ---------- */
 (async function(){
- try{await openDB();migrate();const s=await kvGet("state");if(s){S=s;migrate();await save();
+ try{await openDB();migrate();const s=await kvGet("state");if(s){S=s;migrate();fixOwner();await save();
    for(const [id,icon,name] of DEFAULT_STAGES)if(!S.stages.some(x=>x.id===id)&&!S.removedDefaults)void 0}
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
  }catch(e){toast("التخزين على الجهاز غير متاح: "+e.message)}
