@@ -400,6 +400,7 @@ async function exportBook(){
 
 /* ---------- auto-add from owner inbox ---------- */
 const INBOX="i-8e3f1a7c9d204b65/";
+function tripFor(e){if(e.trip&&e.trip.id){if(!tripOf(e.trip.id))S.trips.push({id:e.trip.id,name:e.trip.name,date:e.trip.date});return e.trip.id}return (currentTrip()||{}).id}
 let syncing=false;
 async function syncInbox(){
  if(syncing||!navigator.onLine)return;syncing=true;
@@ -415,7 +416,7 @@ async function syncInbox(){
      if(m.chunks){const parts=await Promise.all(m.chunks.map(c=>fetch(INBOX+c+"?t="+Date.now(),{cache:"no-store"}).then(r=>{if(!r.ok)throw new Error("chunk");return r.text()})));
       data="data:"+m.mime+";base64,"+parts.join("").replace(/\s+/g,"")}
      const k="m-"+uid();await mSet(k,await d2b(data));media.push({k,t:m.t})}
-    S.entries.push({id:e.id,trip:(currentTrip()||{}).id,ts:e.ts,stage:e.stage,text:e.text||"",place:e.place||"",media,fromOwner:true});
+    S.entries.push({id:e.id,trip:tripFor(e),ts:e.ts,stage:e.stage,text:e.text||"",place:e.place||"",media,fromOwner:true});
     S.seen.push(id);await save();added++;
    }catch(err){}
   }
