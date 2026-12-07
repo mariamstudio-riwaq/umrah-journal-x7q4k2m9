@@ -408,6 +408,7 @@ function fixOwner(){let ch=false;const ym=t=>new Date(t+10800000).toISOString().
   else if(t&&t.date!==dt&&id==="t-2024-08"){t.date=dt;ch=true}}
  const fixTs={"h-05":0,"h-06":1,"h-07":2,"h-08":3};
  for(const e of S.entries){if(!/^[hx]-/.test(e.id))continue;
+  if(!e.fx){e.fx=1;if(e.stage==='fly'||e.stage==='back'){e.stage='road'};ch=true}
   if(e.id in fixTs&&ym(e.ts)==="2024-08"&&new Date(e.ts+10800000).getUTCDate()===1){e.ts=new Date("2024-08-04T12:00:00+03:00").getTime()+fixTs[e.id]*300000;ch=true}
   const m=PAST.find(x=>x[3].includes(ym(e.ts)));if(m&&e.trip!==m[0]){e.trip=m[0];ch=true}}
  return ch}
