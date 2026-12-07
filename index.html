@@ -97,7 +97,7 @@ const DEFAULT_STAGES=[
 ["ihram","🤍","الإحرام والنية"],["tawaf","🔄","الطواف"],["sai","🚶‍♀️","السعي"],["halq","✂️","التقصير"],
 ["haram","🌙","لحظات في الحرم"],["duaa","🤲","أدعية ودعوات"],["back","🧳","العودة"]];
 let S={stages:DEFAULT_STAGES.map(([id,icon,name])=>({id,icon,name})),entries:[],ver:1};
-let view={name:"home",stage:null};
+let view={name:"home",stage:null,trip:null,year:null};
 const urls=new Set();
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -106,6 +106,15 @@ const AR=n=>String(n);
 function toast(m){const t=document.createElement("div");t.className="toast";t.textContent=m;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
 async function save(){try{await kvSet("state",S)}catch(e){toast("تعذر الحفظ: "+e.message)}}
 function fmt(ts){const d=new Date(ts);return d.toLocaleDateString("ar-SA-u-nu-latn-ca-gregory",{weekday:"long",day:"numeric",month:"long"})+" · "+d.toLocaleTimeString("ar-SA-u-nu-latn",{hour:"numeric",minute:"2-digit"})}
+const BKT=ts=>new Date(ts).getFullYear();
+function fdate(ts){return new Date(ts).toLocaleDateString("ar-SA-u-nu-latn-ca-gregory",{day:"numeric",month:"long",year:"numeric"})}
+function tripOf(id){return (S.trips||[]).find(t=>t.id===id)}
+function latestTrip(){return [...(S.trips||[])].sort((a,b)=>b.date-a.date)[0]}
+function currentTrip(){return tripOf(S.current)||latestTrip()}
+function migrate(){
+ if(!S.trips||!S.trips.length){S.trips=[{id:"t-1",name:"عمرة ديسمبر ٢٠٢٦",date:new Date("2026-12-07T00:00:00+03:00").getTime()}];S.current="t-1"}
+ for(const e of S.entries)if(!e.trip||!tripOf(e.trip))e.trip=S.current||S.trips[0].id;
+}
 function stageOf(id){return S.stages.find(s=>s.id===id)}
 
 /* ---------- media helpers ---------- */
@@ -125,26 +134,54 @@ function clearUrls(){urls.forEach(u=>URL.revokeObjectURL(u));urls.clear()}
 
 /* ---------- views ---------- */
 function setHeader(title,back,acts){
- $("#hd").innerHTML=(back?'<button class="back" aria-label="رجوع" onclick="go(\'home\')">→</button>':'')+
+ $("#hd").innerHTML=(back?'<button class="back" aria-label="رجوع" onclick="goBack()">→</button>':'')+
  '<h1>'+esc(title)+'</h1>'+(back?'':'<div class="verse">﴿وَأَذِّن فِي النَّاسِ بِالْحَجِّ﴾</div>')+
  (acts?'<div class="acts">'+acts+'</div>':'');
 }
-function go(name,stage){view={name,stage};render();window.scrollTo(0,0)}
+function go(name,stage){if(name==="home")view={name:"home"};else if(name==="stage"||name==="all")view={name,stage,trip:view.trip,year:view.year};else view={...view,name,stage};render();window.scrollTo(0,0)}
+function goYear(y){view={name:"year",year:y};render();window.scrollTo(0,0)}
+function goTrip(id){const t=tripOf(id);view={name:"trip",trip:id,year:BKT(t.date)};render();window.scrollTo(0,0)}
+function goBack(){if(view.name==="stage"||view.name==="all")goTrip(view.trip);else if(view.name==="trip")goYear(view.year);else go("home")}
 async function render(){
  clearUrls();
- if(view.name==="home")return renderHome();
+ if(view.name==="home")return renderYears();
+ if(view.name==="year")return renderYear();
+ if(view.name==="trip")return renderTrip();
  if(view.name==="stage")return renderStage();
  if(view.name==="all")return renderAll();
 }
-function renderHome(){
- setHeader("رحلة عمرتي",false,'<button class="ibtn" aria-label="حفظ ونسخ احتياطي" onclick="openBackup()">💾</button>');
- const total=S.entries.length;
- const photos=S.entries.reduce((n,e)=>n+e.media.filter(m=>m.t==="img").length,0);
- const voices=S.entries.reduce((n,e)=>n+e.media.filter(m=>m.t==="aud").length,0);
+const BK='<button class="ibtn" aria-label="حفظ ونسخ احتياطي" onclick="openBackup()">💾</button>';
+const tEntries=()=>S.entries.filter(e=>e.trip===view.trip);
+function renderYears(){
+ setHeader("رحلة عمرتي",false,BK);
+ const ys={};for(const t of S.trips){const y=BKT(t.date);(ys[y]=ys[y]||[]).push(t)}
+ let h="";
+ if(!S.entries.length)h+='<div class="note">اختاري سنة ثم رحلة، واكتبي أو صوّري أو سجّلي صوتك. كل شيء يتحفظ على جهازك فقط. خدي نسخة احتياطية من 💾 كل فترة.</div>';
+ for(const y of Object.keys(ys).sort((a,b)=>b-a)){const n=S.entries.filter(e=>ys[y].some(t=>t.id===e.trip)).length;
+  h+='<button class="stage" onclick="goYear('+y+')"><span class="ic">🗓️</span><span class="t"><b>'+y+'</b><span>'+ys[y].length+' رحلة · '+n+' لحظة</span></span><span class="n">'+ys[y].length+'</span></button>'}
+ h+='<button class="addst" onclick="newTrip()">＋ رحلة جديدة</button><div class="brand">Mariam studio</div>';
+ $("#app").innerHTML=h;setFab(()=>openEntry());
+}
+function renderYear(){
+ setHeader(String(view.year),true,BK);
+ const ts=S.trips.filter(t=>BKT(t.date)===view.year).sort((a,b)=>a.date-b.date);
+ let h="";
+ for(const t of ts){const n=S.entries.filter(e=>e.trip===t.id).length;const cur=currentTrip()&&currentTrip().id===t.id;
+  h+='<button class="stage" onclick="goTrip(\''+t.id+'\')"><span class="ic">🕋</span><span class="t"><b>'+esc(t.name)+'</b><span>'+fdate(t.date)+(cur?' · الرحلة الحالية':'')+'</span></span><span class="n '+(n?'':'z')+'">'+n+'</span></button>'}
+ h+='<button class="addst" onclick="newTrip()">＋ رحلة جديدة</button>';
+ $("#app").innerHTML=h;setFab(()=>openEntry());
+}
+function renderTrip(){
+ const tr=tripOf(view.trip);if(!tr)return go("home");
+ setHeader(tr.name,true,BK+' <button class="ibtn" aria-label="تعديل الرحلة" onclick="editTrip(\''+tr.id+'\')">✏️</button>');
+ const list0=tEntries();
+ const total=list0.length;
+ const photos=list0.reduce((n,e)=>n+e.media.filter(m=>m.t==="img").length,0);
+ const voices=list0.reduce((n,e)=>n+e.media.filter(m=>m.t==="aud").length,0);
  let h='<div class="sum"><div><b>'+total+'</b>لحظة</div><div><b>'+photos+'</b>صورة</div><div><b>'+voices+'</b>صوت</div></div>';
  if(!total)h+='<div class="note">اختاري محطة واكتبي أو صوّري أو سجّلي صوتك. كل شيء يتحفظ على جهازك فقط. خدي نسخة احتياطية من 💾 كل فترة.</div>';
  h+='<button class="stage" onclick="go(\'all\')"><span class="ic">📖</span><span class="t"><b>كل اللحظات بالترتيب</b><span>من أول الرحلة لآخرها</span></span><span class="n '+(total?'':'z')+'">'+total+'</span></button>';
- for(const st of S.stages){const n=S.entries.filter(e=>e.stage===st.id).length;
+ for(const st of S.stages){const n=list0.filter(e=>e.stage===st.id).length;
   h+='<button class="stage" onclick="go(\'stage\',\''+st.id+'\')"><span class="ic">'+esc(st.icon)+'</span><span class="t"><b>'+esc(st.name)+'</b><span>'+(n?n+' لحظة':'لسه فاضية')+'</span></span><span class="n '+(n?'':'z')+'">'+n+'</span></button>'}
  h+='<button class="addst" onclick="addStage()">＋ محطة جديدة</button><div class="brand">Mariam studio</div>';
  $("#app").innerHTML=h;
@@ -166,14 +203,14 @@ async function entryHTML(e,showStage){
 async function renderStage(){
  const st=stageOf(view.stage);if(!st)return go("home");
  setHeader(st.icon+" "+st.name,true,'<button class="ibtn" aria-label="تعديل المحطة" onclick="editStage(\''+st.id+'\')">✏️</button>');
- const list=S.entries.filter(e=>e.stage===st.id).sort((a,b)=>a.ts-b.ts);
+ const list=tEntries().filter(e=>e.stage===st.id).sort((a,b)=>a.ts-b.ts);
  let h=list.length?"":'<div class="empty">🌸<br>لسه ما فيش لحظات في المحطة دي.<br>اضغطي «لحظة جديدة».</div>';
  for(const e of list)h+=await entryHTML(e,false);
  $("#app").innerHTML=h;setFab(()=>openEntry(null,st.id));
 }
 async function renderAll(){
  setHeader("كل اللحظات",true,"");
- const list=[...S.entries].sort((a,b)=>a.ts-b.ts);
+ const list=tEntries().sort((a,b)=>a.ts-b.ts);
  let h=list.length?"":'<div class="empty">🌸<br>لسه ما فيش لحظات.</div>';
  for(const e of list)h+=await entryHTML(e,true);
  $("#app").innerHTML=h;setFab(()=>openEntry());
@@ -187,10 +224,10 @@ let draft=null,rec=null;
 function openEntry(id,stageId){
  const ex=id?S.entries.find(e=>e.id===id):null;
  draft=ex?{...ex,media:[...ex.media],orig:new Set(ex.media.map(m=>m.k)),added:[]}:
-  {id:uid(),ts:Date.now(),stage:stageId||(view.name==="stage"?view.stage:S.lastStage||S.stages[0].id),text:"",place:"",media:[],orig:new Set(),added:[]};
+  {id:uid(),trip:(view.trip&&tripOf(view.trip)?view.trip:(currentTrip()||{}).id),ts:Date.now(),stage:stageId||(view.name==="stage"?view.stage:S.lastStage||S.stages[0].id),text:"",place:"",media:[],orig:new Set(),added:[]};
  const opts=S.stages.map(s=>'<option value="'+s.id+'"'+(s.id===draft.stage?" selected":"")+'>'+esc(s.icon+" "+s.name)+'</option>').join("");
  $("#layer").innerHTML='<div class="sheet"><div class="box"><h2>'+(ex?"تعديل اللحظة":"لحظة جديدة")+'</h2>'+
- '<label>المحطة</label><select id="f_stage">'+opts+'</select>'+
+ '<label>الرحلة</label><select id="f_trip">'+S.trips.slice().sort((a,b)=>b.date-a.date).map(t=>'<option value="'+t.id+'"'+(t.id===draft.trip?" selected":"")+'>'+esc(t.name)+'</option>').join("")+'</select>'+'<label>المحطة</label><select id="f_stage">'+opts+'</select>'+
  '<label>اللي في قلبك</label><textarea id="f_text" placeholder="اكتبي إحساسك أو دعاءك أو اللي حصل…"></textarea>'+
  '<label>المكان (اختياري)</label><input type="text" id="f_place" placeholder="مثلًا: مطار القاهرة، الحرم المكي">'+
  '<div class="tools"><div class="tool"><i>📷</i>صورة / فيديو<input type="file" id="f_file" accept="image/*,video/*" multiple></div>'+
@@ -236,11 +273,11 @@ async function toggleRec(){
 }
 async function saveEntry(){
  if(rec){toast("أوقفي التسجيل الأول");return}
- draft.text=$("#f_text").value.trim();draft.place=$("#f_place").value.trim();draft.stage=$("#f_stage").value;
+ draft.text=$("#f_text").value.trim();draft.place=$("#f_place").value.trim();draft.stage=$("#f_stage").value;draft.trip=$("#f_trip").value;
  if(!draft.text&&!draft.media.length){toast("اكتبي حاجة أو أضيفي صورة أو صوت");return}
  const keep=new Set(draft.media.map(m=>m.k));
  for(const k of draft.orig)if(!keep.has(k))await mDel(k);
- const e={id:draft.id,ts:draft.ts,stage:draft.stage,text:draft.text,place:draft.place,media:draft.media};
+ const e={id:draft.id,trip:draft.trip,ts:draft.ts,stage:draft.stage,text:draft.text,place:draft.place,media:draft.media};
  const i=S.entries.findIndex(x=>x.id===e.id);if(i>=0)S.entries[i]=e;else S.entries.push(e);
  S.lastStage=e.stage;await save();draft=null;$("#layer").innerHTML="";toast("اتحفظت 🌸");render();
 }
@@ -256,6 +293,32 @@ async function delEntry(id){
  S.seen=S.seen||[];if(!S.seen.includes(id))S.seen.push(id);S.entries=S.entries.filter(x=>x.id!==id);await save();render();
 }
 
+/* ---------- trips ---------- */
+function newTrip(){
+ const today=new Date().toISOString().slice(0,10);
+ $("#layer").innerHTML='<div class="sheet"><div class="box"><h2>رحلة جديدة 🕋</h2><label>اسم الرحلة</label><input type="text" id="t_name" placeholder="مثلًا: عمرة رجب"><label>تاريخ بداية الرحلة</label><input type="date" id="t_date" value="'+today+'" style="width:100%;border:1.5px solid var(--line);border-radius:14px;padding:10px 12px;font:inherit;background:#fffafc">'+
+ '<div class="btns"><button class="btn p" onclick="saveNewTrip()">ابدئي الرحلة</button><button class="btn s" onclick="$(\'#layer\').innerHTML=\'\'">إلغاء</button></div></div></div>';
+}
+async function saveNewTrip(){
+ const n=$("#t_name").value.trim(),d=$("#t_date").value;if(!n||!d){toast("اكتبي الاسم والتاريخ");return}
+ const t={id:"t-"+uid(),name:n,date:new Date(d+"T00:00:00+03:00").getTime()};
+ S.trips.push(t);S.current=t.id;await save();$("#layer").innerHTML="";goTrip(t.id);
+}
+function editTrip(id){
+ const t=tripOf(id);const d=new Date(t.date).toISOString().slice(0,10);
+ $("#layer").innerHTML='<div class="sheet"><div class="box"><h2>تعديل الرحلة</h2><label>الاسم</label><input type="text" id="t_name"><label>التاريخ</label><input type="date" id="t_date" value="'+d+'" style="width:100%;border:1.5px solid var(--line);border-radius:14px;padding:10px 12px;font:inherit;background:#fffafc">'+
+ '<div class="btns"><button class="btn p" onclick="saveTrip(\''+id+'\')">حفظ</button><button class="btn s" onclick="setCurrent(\''+id+'\')">اجعليها الحالية</button></div><div class="btns"><button class="btn d" onclick="delTrip(\''+id+'\')">حذف الرحلة</button><button class="btn s" onclick="$(\'#layer\').innerHTML=\'\'">إلغاء</button></div><div class="hint">الرحلة الحالية هي اللي بتتحط فيها اللحظات الجديدة تلقائيًا.</div></div></div>';
+ $("#t_name").value=t.name;
+}
+async function saveTrip(id){const t=tripOf(id);const n=$("#t_name").value.trim();if(!n)return;t.name=n;t.date=new Date($("#t_date").value+"T00:00:00+03:00").getTime();await save();$("#layer").innerHTML="";goTrip(id)}
+async function setCurrent(id){S.current=id;await save();$("#layer").innerHTML="";toast("بقت الرحلة الحالية 🌸");render()}
+async function delTrip(id){
+ const n=S.entries.filter(e=>e.trip===id).length;
+ if(n){alert("الرحلة فيها "+n+" لحظة. احذفي اللحظات أو انقليها لرحلة تانية الأول.");return}
+ if(S.trips.length<2){alert("لازم تفضل رحلة واحدة على الأقل.");return}
+ if(!confirm("تحذفي الرحلة؟"))return;
+ S.trips=S.trips.filter(t=>t.id!==id);if(S.current===id)S.current=latestTrip().id;await save();$("#layer").innerHTML="";goYear(view.year)
+}
 /* ---------- stages ---------- */
 function addStage(){
  const name=prompt("اسم المحطة الجديدة؟");if(!name||!name.trim())return;
@@ -305,28 +368,30 @@ async function importBackup(f){
  if(!f)return;const m=$("#bmsg");
  if(!confirm("الاسترجاع هيضيف اللحظات من النسخة لحد دلوقتي. نكمل؟"))return;
  try{const j=JSON.parse(await f.text());if(j.app!=="umrah-journal")throw new Error("ملف غير صحيح");
-  const have=new Set(S.entries.map(e=>e.id));let n=0;
+  for(const t of j.state.trips||[])if(!tripOf(t.id))S.trips.push(t);const have=new Set(S.entries.map(e=>e.id));let n=0;
   for(const e of j.state.entries){if(have.has(e.id))continue;
-   for(const x of e.media){const d=j.media[x.k];if(d)await mSet(x.k,await d2b(d.data))}S.entries.push(e);n++}
+   for(const x of e.media){const d=j.media[x.k];if(d)await mSet(x.k,await d2b(d.data))}e.trip=e.trip&&tripOf(e.trip)?e.trip:(currentTrip()||{}).id;S.entries.push(e);n++}
   for(const st of j.state.stages)if(!stageOf(st.id))S.stages.push(st);
   await save();m.textContent="تم استرجاع "+n+" لحظة ✅";render()}
  catch(e){m.textContent="تعذر الاسترجاع: "+e.message}
 }
 function textDump(){
  let t="رحلة عمرتي — Mariam studio\n\n";
- for(const st of S.stages){const l=S.entries.filter(e=>e.stage===st.id).sort((a,b)=>a.ts-b.ts);if(!l.length)continue;
+ for(const tr of [...S.trips].sort((a,b)=>a.date-b.date)){t+="######## "+tr.name+" ("+fdate(tr.date)+") ########\n\n";
+ for(const st of S.stages){const l=S.entries.filter(e=>e.trip===tr.id&&e.stage===st.id).sort((a,b)=>a.ts-b.ts);if(!l.length)continue;
   t+="== "+st.icon+" "+st.name+" ==\n";
-  for(const e of l){t+="["+fmt(e.ts)+"]"+(e.place?" 📍"+e.place:"")+"\n"+(e.text?e.text+"\n":"")+(e.media.length?"(مرفقات: "+e.media.length+")\n":"")+"\n"}}
+  for(const e of l){t+="["+fmt(e.ts)+"]"+(e.place?" 📍"+e.place:"")+"\n"+(e.text?e.text+"\n":"")+(e.media.length?"(مرفقات: "+e.media.length+")\n":"")+"\n"}}}
  return t;
 }
 async function exportText(){await deliver(new Blob([textDump()],{type:"text/plain;charset=utf-8"}),"umrah-journal.txt");$("#bmsg").textContent="تم ✅"}
 async function exportBook(){
  const m=$("#bmsg");m.textContent="جاري تجهيز الكتيب…";
  try{let h='<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>رحلة عمرتي</title><style>body{font-family:Tajawal,"Geeza Pro",Tahoma,sans-serif;background:#fff;color:#4a2a38;max-width:700px;margin:auto;padding:20px;line-height:1.7}h1{color:#d9578a;text-align:center}h2{color:#d9578a;border-bottom:2px solid #f7c9da;padding-bottom:4px;margin-top:30px}.e{border:1px solid #f3d7e2;border-radius:14px;padding:10px 14px;margin:12px 0;page-break-inside:avoid}.d{color:#9a7a88;font-size:13px}img{max-width:100%;border-radius:10px;margin:4px 0}p{white-space:pre-wrap}.f{text-align:center;color:#c9a24b;margin-top:30px}</style></head><body><h1>رحلة عمرتي 🕋</h1>';
-  for(const st of S.stages){const l=S.entries.filter(e=>e.stage===st.id).sort((a,b)=>a.ts-b.ts);if(!l.length)continue;h+='<h2>'+esc(st.icon+" "+st.name)+'</h2>';
+  for(const tr of [...S.trips].sort((a,b)=>a.date-b.date)){h+='<h1 style="font-size:20px">'+esc(tr.name)+'</h1>';
+  for(const st of S.stages){const l=S.entries.filter(e=>e.trip===tr.id&&e.stage===st.id).sort((a,b)=>a.ts-b.ts);if(!l.length)continue;h+='<h2>'+esc(st.icon+" "+st.name)+'</h2>';
    for(const e of l){h+='<div class="e"><div class="d">'+esc(fmt(e.ts))+(e.place?" · 📍 "+esc(e.place):"")+'</div>'+(e.text?'<p>'+esc(e.text)+'</p>':'');
     for(const x of e.media)if(x.t==="img"){const b=await mGet(x.k);if(b)h+='<img src="'+await b2d(b)+'">'}
-    if(e.media.some(x=>x.t!=="img"))h+='<div class="d">(فيه فيديو أو صوت محفوظ في التطبيق)</div>';h+='</div>'}}
+    if(e.media.some(x=>x.t!=="img"))h+='<div class="d">(فيه فيديو أو صوت محفوظ في التطبيق)</div>';h+='</div>'}}}
   h+='<div class="f">Mariam studio</div></body></html>';
   await deliver(new Blob([h],{type:"text/html"}),"umrah-journal-book.html");m.textContent="تم ✅"}
  catch(e){m.textContent="حصل خطأ: "+e.message}
@@ -347,7 +412,7 @@ async function syncInbox(){
     const er=await fetch(INBOX+id+".json?t="+Date.now(),{cache:"no-store"});if(!er.ok)continue;
     const e=await er.json();const media=[];
     for(const m of e.media||[]){const k="m-"+uid();await mSet(k,await d2b(m.data));media.push({k,t:m.t})}
-    S.entries.push({id:e.id,ts:e.ts,stage:e.stage,text:e.text||"",place:e.place||"",media,fromOwner:true});
+    S.entries.push({id:e.id,trip:(currentTrip()||{}).id,ts:e.ts,stage:e.stage,text:e.text||"",place:e.place||"",media,fromOwner:true});
     S.seen.push(id);await save();added++;
    }catch(err){}
   }
@@ -359,7 +424,7 @@ window.addEventListener("online",syncInbox);
 
 /* ---------- init ---------- */
 (async function(){
- try{await openDB();const s=await kvGet("state");if(s){S=s;
+ try{await openDB();migrate();const s=await kvGet("state");if(s){S=s;migrate();await save();
    for(const [id,icon,name] of DEFAULT_STAGES)if(!S.stages.some(x=>x.id===id)&&!S.removedDefaults)void 0}
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
  }catch(e){toast("التخزين على الجهاز غير متاح: "+e.message)}
