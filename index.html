@@ -400,12 +400,20 @@ async function exportBook(){
 
 /* ---------- auto-add from owner inbox ---------- */
 const INBOX="i-8e3f1a7c9d204b65/";
+async function addOwnerEntry(e){const media=[];for(const m of e.media||[]){let data=m.data;
+ if(m.chunks){const parts=await Promise.all(m.chunks.map(c=>fetch(INBOX+c+"?t="+Date.now(),{cache:"no-store"}).then(r=>{if(!r.ok)throw new Error("chunk");return r.text()})));
+  data="data:"+m.mime+";base64,"+parts.join("").replace(/\s+/g,"")}
+ const k="m-"+uid();await mSet(k,await d2b(data));media.push({k,t:m.t})}
+ S.entries.push({id:e.id,trip:tripFor(e),ts:e.ts,stage:e.stage,text:e.text||"",place:e.place||"",media,fromOwner:true});
+ S.seen.push(e.id);await save()}
+const OVD={"x-plane_a027": "2024-08-04", "h-08": "2024-08-23", "x-her_k183": "2024-08-29", "h-11": "2024-11-28", "h-10": "2024-11-28", "h-09": "2024-12-01", "x-plane_a022": "2024-12-03", "h-16": "2025-01-31", "x-her_k124": "2025-06-06", "x-her_k122": "2025-06-22", "h-13": "2025-06-22", "h-19": "2026-02-20", "h-17": "2026-02-20", "h-22": "2026-09-09", "h-20": "2026-09-09"};
 function tripFor(e){if(e.trip&&e.trip.id){if(!tripOf(e.trip.id))S.trips.push({id:e.trip.id,name:e.trip.name,date:e.trip.date});return e.trip.id}return (currentTrip()||{}).id}
 const PAST=[["t-2023-11","عمرة نوفمبر ٢٠٢٣","2023-11-19",["2023-11"]],["t-2024-08","عمرة أغسطس ٢٠٢٤","2024-08-04",["2024-08"]],["t-2024-11","عمرة نوفمبر وديسمبر ٢٠٢٤","2024-11-25",["2024-11","2024-12"]],["t-2025-01","عمرة يناير ٢٠٢٥","2025-01-31",["2025-01"]],["t-2025-04","عمرة أبريل ٢٠٢٥","2025-04-25",["2025-04"]],["t-2025-06","عمرة يونيو ٢٠٢٥","2025-06-22",["2025-06"]],["t-2026-02","عمرة فبراير ٢٠٢٦","2026-02-20",["2026-02"]],["t-2026-09","عمرة سبتمبر ٢٠٢٦","2026-09-09",["2026-09"]]];
 function fixOwner(){let ch=false;const ym=t=>new Date(t+10800000).toISOString().slice(0,7);
  for(const [id,name,d,ms] of PAST){const dt=new Date(d+"T00:00:00+03:00").getTime();const t=tripOf(id);
   if(!t&&S.entries.some(e=>/^[hx]-/.test(e.id)&&ms.includes(ym(e.ts)))){S.trips.push({id,name,date:dt});ch=true}
   else if(t&&t.date!==dt&&id==="t-2024-08"){t.date=dt;ch=true}}
+ {let i=0;for(const e of S.entries){if(e.id in OVD&&!e.fo){e.ts=new Date(OVD[e.id]+'T11:00:00+03:00').getTime()+(i++)*60000;e.fo=1;ch=true}}}
  const fixTs={"h-05":0,"h-06":1,"h-07":2,"h-08":3};
  for(const e of S.entries){if(!/^[hx]-/.test(e.id))continue;
   if(!e.fx){e.fx=1;if(e.stage==='fly'||e.stage==='back'){e.stage='road'};ch=true}
@@ -430,6 +438,11 @@ async function syncInbox(){
     S.entries.push({id:e.id,trip:tripFor(e),ts:e.ts,stage:e.stage,text:e.text||"",place:e.place||"",media,fromOwner:true});
     S.seen.push(id);await save();added++;
    }catch(err){}
+  }
+    for(const pk of idx.packs||[]){
+   if(pk.ids.every(i=>S.seen.includes(i)||S.entries.some(x=>x.id===i)))continue;
+   try{const pr=await fetch(INBOX+pk.f+"?t="+Date.now(),{cache:"no-store"});if(!pr.ok)continue;const pj=await pr.json();
+    for(const e of pj.entries){if(S.seen.includes(e.id)||S.entries.some(x=>x.id===e.id))continue;try{await addOwnerEntry(e);added++}catch(err){}}}catch(err){}
   }
   if(fixOwner()){await save();added=added||0;if(!document.querySelector('#layer .sheet'))render()}
   if(added){toast("وصلت "+added+" لحظة جديدة 🌸");if(!document.querySelector("#layer .sheet"))render()}
